@@ -1,0 +1,5 @@
+qlib_init:
+    provider_uri: "D:/stock/qlib/data/qlib_data/cn"
+    region: cn
+BASE_CONFIG_PATH: "examples/benchmarks/LightGBM/workflow_config_lightgbm_Alpha158.yaml"
+experiment_name: "local_csi300_lgb_alpha158"

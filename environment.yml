@@ -1,0 +1,16 @@
+name: qlib
+channels:
+  - defaults
+dependencies:
+  - python=3.11
+  - pip
+  - setuptools
+  - wheel
+  - cython
+  - numpy>=1.24
+  - pip:
+      - -e .[dev]
+      - baostock>=0.8.9
+      - psycopg[binary]>=3.2
+      - python-dotenv>=1.0
+      - requests>=2.28

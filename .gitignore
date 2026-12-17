@@ -46,6 +46,8 @@ tags
 .mypy_cache/
 .vscode/
 node_modules/
+/data/
+/logs/
 
 *.swp
 
