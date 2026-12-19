@@ -17,6 +17,7 @@ from scripts.ashare_data.factor_data import (
     build_factor_rows,
     disclosed_symbols,
     fetch_daily_factor_frames,
+    fetch_namechange_frame,
     parse_interval_date,
     quarter_ends,
 )
@@ -386,6 +387,56 @@ def test_factor_rows_preserve_payload_and_query_keys():
     assert trade_date.isoformat() == "2025-04-30"
     assert payload.obj["net_mf_amount"] == 123.4
     assert source == "tushare"
+
+
+def test_namechange_rows_preserve_history_interval():
+    frame = pd.DataFrame(
+        {
+            "ts_code": ["000620.SZ"],
+            "name": ["*ST新联"],
+            "start_date": ["20230505"],
+            "end_date": ["20240520"],
+            "ann_date": ["20230429"],
+            "change_reason": ["*ST"],
+        }
+    )
+
+    rows = build_factor_rows("namechange", frame)
+
+    assert len(rows) == 1
+    dataset, _, symbol, _, _, ann_date, start_date, end_date, payload, _ = rows[0]
+    assert dataset == "namechange"
+    assert symbol == "SZ000620"
+    assert ann_date.isoformat() == "2023-04-29"
+    assert start_date.isoformat() == "2023-05-05"
+    assert end_date.isoformat() == "2024-05-20"
+    assert payload.obj["name"] == "*ST新联"
+
+
+def test_namechange_fetch_uses_offset_pagination_and_fields():
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def query(self, api_name, params, fields=""):
+            self.calls.append((api_name, dict(params), fields))
+            size = 10000 if params["offset"] == 0 else 1
+            return pd.DataFrame(
+                {
+                    "ts_code": ["000620.SZ"] * size,
+                    "name": ["*ST新联"] * size,
+                    "start_date": ["20230505"] * size,
+                    "end_date": ["20240520"] * size,
+                }
+            )
+
+    client = FakeClient()
+    result = fetch_namechange_frame(client)
+
+    assert len(result) == 10001
+    assert [call[1]["offset"] for call in client.calls] == [0, 10000]
+    assert all(call[0] == "namechange" for call in client.calls)
+    assert "change_reason" in client.calls[0][2]
 
 
 def test_index_membership_extracts_symbol_and_industry_range():

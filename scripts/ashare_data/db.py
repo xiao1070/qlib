@@ -544,6 +544,8 @@ def database_status(conn: psycopg.Connection) -> dict[str, Any]:
                 (SELECT count(*) FROM qlib.factor_observation) AS factor_observations,
                 (SELECT count(DISTINCT dataset) FROM qlib.factor_observation)
                     AS factor_datasets,
+                (SELECT count(*) FROM qlib.factor_observation
+                    WHERE dataset = 'namechange') AS namechange_rows,
                 (SELECT last_trade_date FROM qlib.ingest_watermark
                     WHERE dataset = 'factors-daily:tushare') AS factor_daily_watermark,
                 (SELECT last_trade_date FROM qlib.ingest_watermark

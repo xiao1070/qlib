@@ -188,7 +188,7 @@ normalized_volume = raw_volume / factor
 | 字段 | 含义 |
 |---|---|
 | `trade_status` | 当日是否正常交易 |
-| `is_st` | 历史 ST 状态；当前 Tushare 源未提供完整历史变更，因此保持空值 |
+| `is_st` | 可空的派生字段；历史 ST 状态以 `factor_observation` 中 `namechange` 名称区间为准，不按当前名称猜测 |
 | `pct_chg` | 当日涨跌幅 |
 | `turnover_rate` | 换手率 |
 | 涨跌停状态 | 可由 `close/preclose` 与板块规则推导 |
@@ -225,6 +225,8 @@ normalized_volume = raw_volume / factor
 
 完整返回字段保存在 `qlib.factor_observation.payload`。常规查询键独立成列，
 既保留了 Tushare 字段升级时的兼容性，也避免每接入一个接口就修改一次宽表。
+`namechange` 数据集保存证券曾用名的 `start_date`、`end_date`、`ann_date` 和
+`change_reason`，用于还原历史 ST 区间。
 查询示例：
 
 ```sql

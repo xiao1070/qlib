@@ -67,6 +67,7 @@ COMPANY_FACTOR_REQUESTS = (
 
 
 IDENTITY_FIELDS: dict[str, tuple[str, ...]] = {
+    "namechange": ("ts_code", "name", "start_date", "end_date"),
     "stk_limit": ("ts_code", "trade_date"),
     "suspend_d": ("ts_code", "trade_date", "suspend_type", "suspend_timing"),
     "moneyflow": ("ts_code", "trade_date"),
@@ -371,15 +372,21 @@ def _query_paged(
     api_name: str,
     params: Mapping[str, Any],
     page_size: int | None,
+    fields: str = "",
 ) -> pd.DataFrame:
     if page_size is None:
+        if fields:
+            return client.query(api_name, dict(params), fields=fields)
         return client.query(api_name, dict(params))
     frames: list[pd.DataFrame] = []
     offset = 0
     previous: pd.DataFrame | None = None
     for _ in range(100):
         query_params = {**params, "limit": page_size, "offset": offset}
-        frame = client.query(api_name, query_params)
+        if fields:
+            frame = client.query(api_name, query_params, fields=fields)
+        else:
+            frame = client.query(api_name, query_params)
         if frame.empty:
             break
         if previous is not None and previous.equals(frame):
@@ -390,6 +397,16 @@ def _query_paged(
             break
         offset += len(frame)
     return _concat_frames(frames)
+
+
+def fetch_namechange_frame(client: TushareClient) -> pd.DataFrame:
+    return _query_paged(
+        client,
+        "namechange",
+        {},
+        10000,
+        fields="ts_code,name,start_date,end_date,ann_date,change_reason",
+    )
 
 
 def fetch_daily_factor_frames(

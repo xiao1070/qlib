@@ -61,7 +61,6 @@ def build_daily_rows(
     adj_factor: pd.DataFrame,
     daily_basic: pd.DataFrame | None,
     markets: Iterable[str] = ("sh", "sz", "bj"),
-    st_symbols: set[str] | None = None,
 ) -> tuple[list[tuple], list[tuple], set[str]]:
     """Convert one Tushare trade date into daily_bar and daily_valuation rows."""
     if daily.empty:

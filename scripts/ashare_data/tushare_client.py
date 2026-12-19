@@ -113,6 +113,27 @@ class TushareClient:
             ),
         )
 
+    def namechange(
+        self,
+        ts_code: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> pd.DataFrame:
+        params = {
+            key: value
+            for key, value in (
+                ("ts_code", ts_code),
+                ("start_date", start_date),
+                ("end_date", end_date),
+            )
+            if value
+        }
+        return self.query(
+            "namechange",
+            params,
+            fields="ts_code,name,start_date,end_date,ann_date,change_reason",
+        )
+
     def daily(self, trade_date: str) -> pd.DataFrame:
         return self.query(
             "daily",

@@ -28,6 +28,7 @@ python -m scripts.ashare_data.pipeline full --start_date 2020-01-01 --skip_expor
 | `full` | 全量同步交易日历、证券主数据、个股日线、估值、Qlib 数据和扩展因子。 |
 | `incremental` | 按水位执行每日增量，回填新上市股票，并刷新 Qlib 与扩展因子。 |
 | `factors` | 独立更新日频因子、逐股财务因子、指数与行业数据。 |
+| `namechange` | 全量刷新 Tushare 历史证券名称与 ST 区间。 |
 | `export` | 只从 PostgreSQL 重新导出 Qlib 个股、`SH000300` 和 `csi300.txt`。 |
 | `status` | 查看数据库、水位、因子规模和最近运行记录。 |
 
@@ -68,6 +69,9 @@ python -m scripts.ashare_data.pipeline full [参数]
 5. 未跳过因子时，回填日频、逐股财务、指数和行业因子。
 6. 更新 `full:tushare` 和 `incremental:tushare` 水位。
 
+`full` 与 `incremental` 还会刷新 Tushare `namechange`，写入
+`qlib.factor_observation` 的 `namechange` 数据集。
+
 ## incremental
 
 ```powershell
@@ -94,6 +98,15 @@ python -m scripts.ashare_data.pipeline incremental [参数]
 - `factors-index:tushare`
 
 某个因子水位不存在时，该组会被跳过并写入日志。
+
+## namechange
+
+```powershell
+python -m scripts.ashare_data.pipeline namechange [--rpm 50]
+```
+
+全量分页拉取 Tushare `namechange` 并幂等写入 PostgreSQL。记录包含证券名称、
+开始日期、结束日期、公告日期和变更原因；`end_date` 为空表示当前仍沿用该名称。
 
 ## factors
 

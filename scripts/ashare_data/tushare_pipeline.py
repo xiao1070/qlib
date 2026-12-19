@@ -29,6 +29,7 @@ from .factor_data import (
     fetch_company_factor_frames,
     fetch_daily_factor_frames,
     fetch_index_factor_frames,
+    fetch_namechange_frame,
     upsert_factor_frames,
 )
 from .index_export import export_index_qlib
@@ -221,6 +222,54 @@ class TusharePipeline:
             export_index=export_index,
         )
 
+    def namechange(self, rpm: int | None = None) -> None:
+        settings = Settings.from_env()
+        apply_schema(settings)
+        client = self._client(settings, rpm)
+        conn = connect(settings)
+        run_id: int | None = None
+        try:
+            run_id = start_run(
+                conn,
+                run_type="namechange",
+                start_date=DEFAULT_START_DATE,
+                end_date=date.today(),
+                source=SOURCE,
+            )
+            conn.commit()
+            rows = self._refresh_namechange(client, conn)
+            finish_run(
+                conn,
+                run_id=run_id,
+                status="completed",
+                symbols_total=0,
+                symbols_ok=0,
+                symbols_failed=0,
+                rows_upserted=rows,
+                details={"source": SOURCE},
+            )
+            conn.commit()
+        except Exception:
+            if run_id is not None:
+                try:
+                    finish_run(
+                        conn,
+                        run_id=run_id,
+                        status="failed",
+                        symbols_total=0,
+                        symbols_ok=0,
+                        symbols_failed=1,
+                        rows_upserted=0,
+                        details={"source": SOURCE},
+                    )
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+            raise
+        finally:
+            client.close()
+            conn.close()
+
     def export(
         self,
         mode: str = "update",
@@ -311,6 +360,7 @@ class TusharePipeline:
         print(f"incremental watermark: {status['incremental_watermark']}")
         print(f"factor observations  : {status['factor_observations']:,}")
         print(f"factor datasets      : {status['factor_datasets']:,}")
+        print(f"namechange rows      : {status['namechange_rows']:,}")
         print(f"factor daily waterm. : {status['factor_daily_watermark']}")
         print(f"factor company waterm: {status['factor_company_watermark']}")
         print(f"factor index waterm. : {status['factor_index_watermark']}")
@@ -365,7 +415,8 @@ class TusharePipeline:
                 requested_end,
             )
             trade_end = self._refresh_calendar(client, conn, requested_start, requested_end)
-            st_symbols, known_symbols = self._refresh_instruments(client, conn, market_tuple)
+            known_symbols = self._refresh_instruments(client, conn, market_tuple)
+            namechange_rows = self._refresh_namechange(client, conn)
             run_id = start_run(
                 conn,
                 run_type="full",
@@ -406,7 +457,6 @@ class TusharePipeline:
                     factor,
                     basic,
                     markets=market_tuple,
-                    st_symbols=st_symbols,
                 )
                 bar_rows, valuation_rows = self._filter_known_rows(
                     bar_rows, valuation_rows, known_symbols
@@ -470,6 +520,7 @@ class TusharePipeline:
                     "source": SOURCE,
                     "full_watermark": get_ingest_watermark(conn, "full:tushare"),
                     "exported_symbols": len(exported),
+                    "namechange_rows": namechange_rows,
                 },
             )
             conn.commit()
@@ -530,7 +581,8 @@ class TusharePipeline:
 
             calendar_start = max(DEFAULT_START_DATE, watermark - timedelta(days=14))
             trade_end = self._refresh_calendar(client, conn, calendar_start, requested_end)
-            st_symbols, known_symbols = self._refresh_instruments(client, conn, market_tuple)
+            known_symbols = self._refresh_instruments(client, conn, market_tuple)
+            namechange_rows = self._refresh_namechange(client, conn)
             if limit_dates is None:
                 daily_fetch_start = self._daily_lookback_start(
                     conn,
@@ -565,7 +617,6 @@ class TusharePipeline:
                     symbol,
                     trade_end,
                     market_tuple,
-                    st_symbols,
                 )
                 affected_symbols.update(symbol_values)
                 if index % 50 == 0 or index == len(new_symbols):
@@ -609,7 +660,6 @@ class TusharePipeline:
                     factor,
                     basic,
                     markets=market_tuple,
-                    st_symbols=st_symbols,
                 )
                 bar_rows, valuation_rows = self._filter_known_rows(
                     bar_rows, valuation_rows, known_symbols
@@ -709,6 +759,7 @@ class TusharePipeline:
                         conn, "incremental:tushare"
                     ),
                     "exported_symbols": len(exported),
+                    "namechange_rows": namechange_rows,
                 },
             )
             conn.commit()
@@ -1166,7 +1217,7 @@ class TusharePipeline:
         client: TushareClient,
         conn,
         markets: tuple[str, ...],
-    ) -> tuple[set[str], set[str]]:
+    ) -> set[str]:
         frames = []
         for list_status in ("L", "D", "P"):
             frame = client.stock_basic(list_status)
@@ -1179,14 +1230,11 @@ class TusharePipeline:
         )
         stocks = filter_a_share_rows(stocks, markets)
         rows = []
-        st_symbols: set[str] = set()
         for row in stocks.itertuples(index=False):
             symbol = ts_code_to_qlib_symbol(row.ts_code)
             exchange, code = split_symbol(symbol)
             list_status = str(row.list_status)
             name = str(row.name)
-            if "ST" in name.upper():
-                st_symbols.add(symbol)
             rows.append(
                 {
                     "symbol": symbol,
@@ -1205,7 +1253,27 @@ class TusharePipeline:
         conn.commit()
         known_symbols = {row["symbol"] for row in rows}
         logger.info("Tushare instruments refreshed: {}", len(rows))
-        return st_symbols, known_symbols
+        return known_symbols
+
+    def _refresh_namechange(
+        self,
+        client: TushareClient,
+        conn,
+    ) -> int:
+        frame = fetch_namechange_frame(client)
+        if frame.empty:
+            raise RuntimeError("Tushare returned an empty namechange result")
+        rows = upsert_factor_frames(conn, {"namechange": frame})
+        conn.commit()
+        st_rows = frame["name"].astype(str).str.contains(
+            "ST", case=False, na=False
+        ).sum()
+        logger.info(
+            "Tushare namechange refreshed: {} rows, {} ST-labelled names",
+            rows,
+            int(st_rows),
+        )
+        return rows
 
     def _date_frames(
         self,
@@ -1445,7 +1513,6 @@ class TusharePipeline:
         symbol: str,
         end_date: date,
         markets: tuple[str, ...],
-        st_symbols: set[str],
     ) -> tuple[int, set[str]]:
         with conn.cursor() as cur:
             cur.execute(
@@ -1476,7 +1543,6 @@ class TusharePipeline:
                 factor,
                 basic,
                 markets=markets,
-                st_symbols=st_symbols,
             )
             total_rows += upsert_daily_data(conn, bar_rows, valuation_rows)
             all_symbols.update(symbols)
